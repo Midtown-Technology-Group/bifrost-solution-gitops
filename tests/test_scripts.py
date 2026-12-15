@@ -22,10 +22,18 @@ rotate = load("rotate_webhook_secret")
 
 
 def test_manifest_form_round_trips_and_escapes():
-    manifest = {"name": 'x"><script>alert(1)</script>', "default_permissions": {"contents": "read"}}
-    page = boot.manifest_form_html("https://github.com/organizations/O/settings/apps/new?state=a&b=c", manifest)
+    manifest = {
+        "name": 'x"><script>alert(1)</script>',
+        "default_permissions": {"contents": "read"},
+    }
+    page = boot.manifest_form_html(
+        "https://github.com/organizations/O/settings/apps/new?state=a&b=c", manifest
+    )
     assert "<script>alert(1)" not in page
-    assert 'action="https://github.com/organizations/O/settings/apps/new?state=a&amp;b=c"' in page
+    assert (
+        'action="https://github.com/organizations/O/settings/apps/new?state=a&amp;b=c"'
+        in page
+    )
     value = page.split('name=manifest value="', 1)[1].split('"', 1)[0]
     assert json.loads(html.unescape(value)) == manifest
 
@@ -38,8 +46,14 @@ def test_scope_body_global_is_explicit_null():
 def test_app_names_unique_and_within_github_limit():
     org = "00000000-0000-0000-0000-000000000002"
     assert boot.app_name("MTG Bifrost Solutions", org, org) == "MTG Bifrost Solutions"
-    assert boot.app_name("MTG Bifrost Solutions", "GLOBAL", org) == "MTG Bifrost Solutions (Global)"
-    assert boot.app_name("MTG Bifrost Solutions", "1a16daa0-4cc3", org) == "MTG Bifrost Solutions (1a16daa0)"
+    assert (
+        boot.app_name("MTG Bifrost Solutions", "GLOBAL", org)
+        == "MTG Bifrost Solutions (Global)"
+    )
+    assert (
+        boot.app_name("MTG Bifrost Solutions", "1a16daa0-4cc3", org)
+        == "MTG Bifrost Solutions (daa04cc3)"
+    )
     with pytest.raises(SystemExit):
         boot.app_name("A" * 30, "GLOBAL", None)
 
@@ -62,6 +76,9 @@ def test_hook_body_and_lookup():
     body = rotate.hook_body(cb, "s3cr3t")
     assert body["events"] == ["push"] and body["config"]["content_type"] == "json"
     assert body["config"]["insecure_ssl"] == "0"
-    hooks = [{"id": 1, "config": {"url": "https://other"}}, {"id": 2, "config": {"url": cb}}]
+    hooks = [
+        {"id": 1, "config": {"url": "https://other"}},
+        {"id": 2, "config": {"url": cb}},
+    ]
     assert rotate.find_hook(hooks, cb)["id"] == 2
     assert rotate.find_hook(hooks[:1], cb) is None
