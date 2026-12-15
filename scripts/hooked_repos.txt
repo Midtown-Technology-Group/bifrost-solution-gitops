@@ -2,3 +2,4 @@
 # One owner/name per line. After editing, run scripts/rotate_webhook_secret.py.
 Midtown-Technology-Group/bifrost-solution-gitops
 Midtown-Technology-Group/docs
+MTG-Thomas/bifrost-workspace-next
