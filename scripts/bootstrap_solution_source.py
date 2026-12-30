@@ -24,7 +24,7 @@ Sources bind to the repository's ``owner/name``. Run this after any repository
 transfer, not before.
 
     python scripts/bootstrap_solution_source.py \
-        --repo Midtown-Technology-Group/bifrost-workspace-next \
+        --repo Midtown-Technology-Group/bifrost-workspace \
         --scope 00000000-0000-0000-0000-000000000002 --scope GLOBAL
 
 No secret ever passes through this script. The App key and client secret go
