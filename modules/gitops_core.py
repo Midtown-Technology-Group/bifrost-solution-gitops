@@ -201,32 +201,13 @@ def _identity(install: Mapping[str, Any]) -> tuple[str, str]:
 def plan_push(installs: list[Mapping[str, Any]], push: PushEvent, policy: Mapping[str, str]) -> list[Decision]:
     """Decide which installs a push should sync. Unrelated installs are omitted."""
     validate_policy(policy)
-    decisions: list[Decision] = []
-    for install in installs:
-        if not install.get("git_connected"):
-            continue
-        if normalize_repo_url(install.get("git_repo_url")) not in push.repo_keys:
-            continue
-        if not ref_matches(install, push):
-            continue
-        install_id, slug = _identity(install)
-        if push.deleted:
-            decisions.append(Decision(install_id, slug, SKIP, "ref was deleted; install stays on its last deployed commit"))
-            continue
-        status = install.get("status")
-        if status not in (None, "active"):
-            decisions.append(Decision(install_id, slug, SKIP, f"install status is {status!r}"))
-            continue
-        mode = policy_mode(policy, install, installs)
-        if mode != AUTO:
-            decisions.append(Decision(install_id, slug, SKIP, "not opted in to automatic sync (policy: notify)"))
-            continue
-        if not subpath_touched(install, push):
-            decisions.append(Decision(install_id, slug, SKIP, "push did not change the install's repository subpath"))
-            continue
-        short = (push.after or "")[:12] or "unknown"
-        decisions.append(Decision(install_id, slug, SYNC, f"push to {push.ref_kind} {push.ref_name} at {short}"))
-    return decisions
+    return [
+        _decision_for_match(install, installs, policy, push=push)
+        for install in installs
+        if install.get("git_connected")
+        and normalize_repo_url(install.get("git_repo_url")) in push.repo_keys
+        and ref_matches(install, push)
+    ]
 
 
 def plan_reconcile(installs: list[Mapping[str, Any]], policy: Mapping[str, str]) -> list[Decision]:
@@ -237,20 +218,42 @@ def plan_reconcile(installs: list[Mapping[str, Any]], policy: Mapping[str, str])
     ``update_available_version``.
     """
     validate_policy(policy)
-    decisions: list[Decision] = []
-    for install in installs:
-        available = install.get("update_available_version")
-        if not install.get("git_connected") or not available:
-            continue
-        install_id, slug = _identity(install)
+    return [
+        _decision_for_match(install, installs, policy, push=None)
+        for install in installs
+        if install.get("git_connected") and install.get("update_available_version")
+    ]
+
+
+def _decision_for_match(
+    install: Mapping[str, Any],
+    all_installs: list[Mapping[str, Any]],
+    policy: Mapping[str, str],
+    *,
+    push: PushEvent | None,
+) -> Decision:
+    """Decide whether to sync a match. Slug uniqueness includes installs omitted by the trigger."""
+    install_id, slug = _identity(install)
+    if push is not None and push.deleted:
+        return Decision(install_id, slug, SKIP, "ref was deleted; install stays on its last deployed commit")
+    status = install.get("status")
+    if status not in (None, "active"):
+        return Decision(install_id, slug, SKIP, f"install status is {status!r}")
+
+    if push is None:
         installed = install.get("version") or "unversioned"
-        if install.get("status") not in (None, "active"):
-            decisions.append(Decision(install_id, slug, SKIP, f"install status is {install.get('status')!r}"))
-        elif policy_mode(policy, install, installs) != AUTO:
-            decisions.append(Decision(install_id, slug, SKIP, f"update {installed} -> {available} available; policy is notify"))
-        else:
-            decisions.append(Decision(install_id, slug, SYNC, f"update {installed} -> {available} available"))
-    return decisions
+        sync_reason = f"update {installed} -> {install['update_available_version']} available"
+        notify_reason = f"{sync_reason}; policy is notify"
+    else:
+        short = (push.after or "")[:12] or "unknown"
+        sync_reason = f"push to {push.ref_kind} {push.ref_name} at {short}"
+        notify_reason = "not opted in to automatic sync (policy: notify)"
+
+    if policy_mode(policy, install, all_installs) != AUTO:
+        return Decision(install_id, slug, SKIP, notify_reason)
+    if push is not None and not subpath_touched(install, push):
+        return Decision(install_id, slug, SKIP, "push did not change the install's repository subpath")
+    return Decision(install_id, slug, SYNC, sync_reason)
 
 
 def status_rows(installs: list[Mapping[str, Any]], policy: Mapping[str, str]) -> list[dict[str, Any]]:

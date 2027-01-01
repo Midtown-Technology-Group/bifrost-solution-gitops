@@ -5,6 +5,7 @@ from modules.gitops_core import (
     NOTIFY,
     SKIP,
     SYNC,
+    Decision,
     normalize_repo_url,
     parse_github_push,
     plan_push,
@@ -91,8 +92,8 @@ def test_unrelated_repo_or_ref_is_ignored():
     assert plan_push([other_repo, other_ref, not_connected], push(), {"*": AUTO}) == []
 
 
-def test_notify_policy_skips_with_reason():
-    [decision] = plan_push([install()], push(), {"*": NOTIFY})
+def test_notify_policy_takes_precedence_over_untouched_subpath():
+    [decision] = plan_push([install(repo_subpath="other")], push(), {"*": NOTIFY})
     assert decision.action == SKIP and "notify" in decision.reason
 
 
@@ -102,15 +103,16 @@ def test_default_branch_install_without_ref():
     assert plan_push([install(git_ref=None)], push(ref="refs/tags/main"), {"*": AUTO}) == []
 
 
-def test_tag_pinned_install_matches_tag_push_only():
+def test_configured_ref_matches_a_branch_or_tag_by_name():
     pinned = install(git_ref="refs/tags/v0.1.4")
     assert plan_push([pinned], push(ref="refs/tags/v0.1.4"), {"*": AUTO})[0].action == SYNC
     assert plan_push([pinned], push(ref="refs/heads/v0.1.4"), {"*": AUTO})[0].action == SYNC  # same name
     assert plan_push([pinned], push(ref="refs/tags/v0.1.5"), {"*": AUTO}) == []
 
 
-def test_deleted_ref_never_syncs():
-    [decision] = plan_push([install()], push(deleted=True, commits=[]), {"*": AUTO})
+@pytest.mark.parametrize("status", ["active", "paused"])
+def test_deleted_ref_never_syncs(status):
+    [decision] = plan_push([install(status=status)], push(deleted=True, commits=[]), {"*": AUTO})
     assert decision.action == SKIP and "deleted" in decision.reason
 
 
@@ -151,6 +153,38 @@ def test_reconcile_syncs_only_behind_auto_installs():
     current = install(id="z", slug="third")
     decisions = plan_reconcile([behind_auto, behind_notify, current], {"x": AUTO})
     assert [(d.install_id, d.action) for d in decisions] == [("x", SYNC), ("y", SKIP)]
+
+
+def test_planners_share_eligibility_and_keep_trigger_specific_reasons():
+    behind = {"update_available_version": "0.1.4"}
+    installs = [
+        install(id="explicit", slug="docs", status=None, **behind),
+        install(id="paused", slug="wiki", status="paused", **behind),
+        install(id="one", slug="shared", **behind),
+        # Omitted by both triggers, but still makes the slug ambiguous.
+        install(id="two", slug="shared", git_connected=False, **behind),
+    ]
+    policy = {"*": AUTO, "docs": NOTIFY, "explicit": AUTO, "shared": AUTO}
+    paused = Decision("paused", "wiki", SKIP, "install status is 'paused'")
+
+    assert plan_push(installs, push(), policy) == [
+        Decision("explicit", "docs", SYNC, "push to branch mtg at abc123def456"),
+        paused,
+        Decision("one", "shared", SKIP, "not opted in to automatic sync (policy: notify)"),
+    ]
+    assert plan_reconcile(installs, policy) == [
+        Decision("explicit", "docs", SYNC, "update 0.1.3 -> 0.1.4 available"),
+        paused,
+        Decision("one", "shared", SKIP, "update 0.1.3 -> 0.1.4 available; policy is notify"),
+    ]
+
+
+def test_planners_validate_policy_even_without_matches():
+    invalid = {"*": "always"}
+    with pytest.raises(ValueError, match="policy mode"):
+        plan_push([], push(), invalid)
+    with pytest.raises(ValueError, match="policy mode"):
+        plan_reconcile([], invalid)
 
 
 def test_validate_policy_and_shipped_policy():

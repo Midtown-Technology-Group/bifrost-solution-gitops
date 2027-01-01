@@ -1,5 +1,5 @@
 slug: solution-gitops
 name: Solution GitOps
-version: 0.1.2
+version: 0.1.3
 allow_outbound_access: false
 allow_inbound_access: false
