@@ -38,6 +38,21 @@ Every decision is appended to the admin-only `gitops-events` table.
 
 ## Development
 
+To trace a push, follow [`gitops_github_push`](functions/gitops.py) into
+[`parse_github_push` and `plan_push`](modules/gitops_core.py). The hourly workflow calls
+`plan_reconcile`. Each planner omits unrelated installs and returns a `sync` or `skip`
+decision with a reason for every match.
+
+Run the [planner fixtures](tests/test_gitops_core.py) locally with just pytest.
+They use no Bifrost SDK or instance connection.
+
+```bash
+python -m pip install pytest
+python -m pytest -q tests/test_gitops_core.py
+```
+
+Run the full suite, including workflow imports and manifest validation, with the instance SDK.
+
 ```bash
 python -m pip install pytest pyyaml packaging "https://bifrost.midtowntg.com/api/cli/download/bifrost-cli.tar.gz"
 python -m pytest -q tests
