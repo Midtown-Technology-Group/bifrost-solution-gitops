@@ -51,11 +51,17 @@ python -m pip install pytest
 python -m pytest -q tests/test_gitops_core.py
 ```
 
-Run the full suite, including workflow imports and manifest validation, with the instance SDK.
+Run the full suite, including workflow behavior and manifest validation, with the instance SDK.
 
 ```bash
 python -m pip install pytest pyyaml packaging "https://bifrost.midtowntg.com/api/cli/download/bifrost-cli.tar.gz"
 python -m pytest -q tests
 ```
+
+With the SDK installed, run `python -m pytest -q tests/test_workflows.py` to trace a decision
+through the [workflow entry points](functions/gitops.py). The [tests](tests/test_workflows.py)
+use synthetic installs and policy with local mocks for the API and event table. They check
+which sync requests were made and what was logged. The `synced` count reports queued jobs.
+Deployment completion needs separate verification.
 
 Operating, onboarding and emergency procedures: [docs/RUNBOOK.md](docs/RUNBOOK.md).
